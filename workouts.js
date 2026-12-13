@@ -91,6 +91,11 @@ Object.assign(WEIGHT_GUIDE, {
     homePress: { start: 5, step: 2.5 }, homeCurl: { start: 15, step: 2.5 }, homeCrunch: { start: 0, step: 2.5 }
 });
 const HOME_CORE = ["homeSplit", "homePush", "homeRow", "homeRdl"];
+const EXERCISE_VARIATIONS = {
+    homePush: { elevated: "Elevated", floor: "Floor" },
+    homeRdl: { standard: "Standard", kickstand: "Kickstand" },
+    homeSplit: { bodyweight: "Bodyweight", weighted: "Weighted" }
+};
 HOME_CORE.forEach(id => { EXERCISES[id].sets = 3; });
 const HOME_NOTE = "Warm up for 3–5 minutes. Leave 1–2 clean reps in reserve, or 2–3 while learning. Complete both sides before resting. Add reps, then use a harder variation or the smallest weight increase.";
 Object.assign(WORKOUTS, {

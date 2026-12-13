@@ -10,6 +10,7 @@ let restTimer = null;
 let restTimerCleanup = null;
 let audioContext = null;
 let pendingRestoreState = null;
+let equipmentDraftWeight = 15;
 
 function dateKey(date = new Date()) {
     const offset = date.getTimezoneOffset() * 60000;
@@ -38,6 +39,8 @@ function defaultState() {
         measurements: [],
         statsExerciseId: null,
         statsMetric: "weight",
+        variations: {},
+        availableWeights: [15],
         lastBackupAt: null
     };
 }
@@ -47,6 +50,8 @@ function loadState() {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         const loaded = saved ? { ...defaultState(), ...saved } : defaultState();
         loaded.climbingDay = normalizeClimbingDay(loaded.climbingDay);
+        loaded.variations = sanitizeVariations(loaded.variations);
+        loaded.availableWeights = sanitizeAvailableWeights(loaded.availableWeights);
         return loaded;
     } catch (error) {
         return defaultState();
@@ -95,6 +100,7 @@ function loadSession() {
             const exerciseId = allowedExerciseIds.includes(item?.exerciseId) ? item.exerciseId : programExerciseId;
             const exercise = EXERCISES[exerciseId];
             return {
+                ...sanitizeExerciseLog(item, saved.workoutId),
                 exerciseId,
                 programExerciseId,
                 name: exercise.name,
@@ -134,6 +140,7 @@ function loadSession() {
             workoutId: saved.workoutId,
             quick: saved.quick === true,
             startedAt: Number.isFinite(Number(saved.startedAt)) ? Number(saved.startedAt) : Date.now(),
+            routineVersion: typeof saved.routineVersion === "string" ? saved.routineVersion : "legacy",
             exerciseIndex,
             setIndex,
             drafts,
@@ -219,7 +226,62 @@ function prescribedSets(workoutId, exerciseId) {
     return programWeek() === 1 ? Math.min(2, normal) : normal;
 }
 
-function previousExerciseSafe(exerciseId, selectedName = EXERCISES[exerciseId].name) {
+function confirmedEffort(set) {
+    return set.rirSource === "reported" && set.rir !== "" && Number(set.rir) >= 1;
+}
+
+function currentVariation(id) {
+    const log = session?.exercises?.find(item => item.exerciseId === id);
+    return log ? log.variation || "" : state.variations?.[id] || "";
+}
+
+function variationLabel(id, value) {
+    return EXERCISE_VARIATIONS[id]?.[value] || "Not recorded";
+}
+
+function renderVariationControl(id, value, context) {
+    const options = EXERCISE_VARIATIONS[id];
+    if (!options) return "";
+    return `<div class="variation-control"><span>${!value && context !== "chart" ? "Variation · choose once" : "Variation"}</span><div>${Object.entries(options).map(([key, label]) => `<button class="${value === key ? "selected" : ""}" aria-pressed="${value === key}" onclick="chooseVariation('${id}', '${key}', '${context}')">${label}</button>`).join("")}${context === "chart" ? `<button class="${!value ? "selected" : ""}" onclick="chooseVariation('${id}', '', 'chart')">Not recorded</button>` : ""}</div></div>`;
+}
+
+window.chooseVariation = function(id, value, context) {
+    if (value && !EXERCISE_VARIATIONS[id]?.[value]) return;
+    if (context === "session" && currentSessionExercise().sets.length) return toast("Change variation before logging sets");
+    state.variations[id] = value;
+    if (context === "session") {
+        currentSessionExercise().variation = value;
+        delete session.drafts[currentDraftKey()];
+        if (id === "homeSplit" && value === "bodyweight") currentSetDraft().weight = 0;
+        saveSession();
+    }
+    saveState();
+    if (context === "session") renderActiveExercise();
+    else if (context === "chart") refreshProgressChart();
+    else renderWorkoutOverview();
+};
+
+function matchingExerciseHistory(id, variation = state.variations?.[id] || "") {
+    return state.workouts.flatMap(workout => (workout.exercises || [])
+        .filter(log => log.exerciseId === id && log.name === EXERCISES[id].name && (log.variation || "") === variation && log.sets?.length)
+        .map(log => ({ date: workout.date, log })));
+}
+
+function renderSameWeightComparison(id, variation = state.variations?.[id] || "") {
+    const history = matchingExerciseHistory(id, variation);
+    const latest = history.at(-1);
+    if (!latest) return `<div class="same-weight-comparison">Log a session to compare reps at the same weight.</div>`;
+    const weight = Number(latest.log.sets[0].weight);
+    const matches = history.filter(entry => entry.log.sets.some(set => Number(set.weight) === weight)).slice(-2);
+    return `<div class="same-weight-comparison"><strong>${formatWeight(weight)} lb · reps per set</strong>${matches.map(entry => `<div><span>${escapeHtml(entry.date)}</span><b>${entry.log.sets.filter(set => Number(set.weight) === weight).map(set => set.reps).join(", ")}</b></div>`).join("")}<small>${matches.length < 2 ? "One session at this weight. " : ""}Reps graph uses this weight. Compare matching sets; more sets alone does not mean stronger.</small></div>`;
+}
+
+function refreshProgressChart() {
+    const section = document.getElementById("progress-chart-section");
+    if (section) section.outerHTML = renderProgressChart();
+}
+
+function previousExerciseSafe(exerciseId, selectedName = EXERCISES[exerciseId].name, variation = currentVariation(exerciseId)) {
     const aliases = {
         machineChest: [{ exerciseId: "dbBench", name: "Machine Chest Press" }],
         latPulldown: [{ exerciseId: "pullup", name: "Lat Pulldown" }],
@@ -227,7 +289,7 @@ function previousExerciseSafe(exerciseId, selectedName = EXERCISES[exerciseId].n
     };
     for (let i = state.workouts.length - 1; i >= 0; i--) {
         const found = state.workouts[i].exercises?.find(item =>
-            (item.exerciseId === exerciseId && item.name === selectedName)
+            (item.exerciseId === exerciseId && item.name === selectedName && (item.variation || "") === variation)
             || aliases[exerciseId]?.some(alias => item.exerciseId === alias.exerciseId && item.name === alias.name)
         );
         if (found?.sets?.length) {
@@ -251,7 +313,7 @@ function progressionAdvice(exerciseId) {
     if (!previous) return "Use a light starting weight.";
     if (programWeek() < 3) return "Repeat the weight with controlled reps.";
     const [, top] = exerciseReps(exerciseId);
-    const goodSets = previous.sets.filter(set => Number(set.reps) >= top && (set.rir === "" || Number(set.rir) >= 1));
+    const goodSets = previous.sets.filter(set => Number(set.reps) >= top && confirmedEffort(set));
     if (goodSets.length === previous.sets.length) {
         if (EXERCISES[exerciseId].bodyweight && !state.substitutions[exerciseId]) {
             return "Top reps reached. Add reps before using added weight.";
@@ -266,6 +328,51 @@ function weightStep(exerciseId) {
     return WEIGHT_GUIDE[exerciseId]?.step || 5;
 }
 
+function sanitizeVariations(raw) {
+    return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {}).filter(([id, value]) => EXERCISE_VARIATIONS[id]?.[value]));
+}
+
+function sanitizeAvailableWeights(raw) {
+    if (!Array.isArray(raw)) return [15];
+    return [...new Set(raw.filter(value => typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1000))].sort((a, b) => a - b).slice(0, 100);
+}
+
+function availableLoad(id, desired, direction = "down") {
+    if (!id.startsWith("home")) return desired;
+    const weights = [0, ...sanitizeAvailableWeights(state.availableWeights)];
+    return direction === "up" ? weights.find(weight => weight > desired) ?? desired : weights.filter(weight => weight <= desired).at(-1) ?? 0;
+}
+
+window.showEquipment = function() {
+    const choices = [...new Set([2.5, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 35, 40, 45, 50, ...state.availableWeights])].sort((a, b) => a - b);
+    showModal(`<h2>Available weights</h2><p>Select the weights you own, per dumbbell. Add lighter household weights here too. Changes save automatically.</p><div class="equipment-options">${choices.map(weight => `<button class="${state.availableWeights.includes(weight) ? "selected" : ""}" aria-pressed="${state.availableWeights.includes(weight)}" onclick="toggleAvailableWeight(${weight})">${formatWeight(weight)} lb</button>`).join("")}</div><div class="stepper equipment-stepper"><button onclick="adjustEquipmentWeight(-0.5)" aria-label="Decrease custom weight">−</button><div class="stepper-value"><strong id="equipment-weight">${formatWeight(equipmentDraftWeight)}</strong><small>lb per dumbbell</small></div><button onclick="adjustEquipmentWeight(0.5)" aria-label="Increase custom weight">+</button></div><button class="button soft full" onclick="addAvailableWeight()">Add this weight</button><button class="button primary full equipment-done" onclick="finishEquipmentSettings()">Done</button>`);
+};
+
+window.adjustEquipmentWeight = function(amount) {
+    equipmentDraftWeight = Math.max(0.5, Math.min(1000, equipmentDraftWeight + amount));
+    document.getElementById("equipment-weight").textContent = formatWeight(equipmentDraftWeight);
+};
+
+window.toggleAvailableWeight = function(weight) {
+    state.availableWeights = state.availableWeights.includes(weight) ? state.availableWeights.filter(value => value !== weight) : sanitizeAvailableWeights([...state.availableWeights, weight]);
+    saveState();
+    showEquipment();
+};
+
+window.addAvailableWeight = function() {
+    state.availableWeights = sanitizeAvailableWeights([...state.availableWeights, equipmentDraftWeight]);
+    saveState();
+    showEquipment();
+};
+
+window.finishEquipmentSettings = function() {
+    closeModal();
+    if (session) renderActiveExercise();
+    else if (activeView === "workout") renderWorkoutOverview();
+    else if (activeView === "plan") renderPlan();
+    else renderHome();
+};
+
 function formatWeight(value) {
     return Number(value).toFixed(Number(value) % 1 === 0 ? 0 : 1);
 }
@@ -278,8 +385,10 @@ function suggestedWeight(exerciseId, selectedName = EXERCISES[exerciseId].name) 
     const step = guide.step || 5;
 
     if (!previous?.sets?.length) {
-        const value = Number(usingAlternate && guide.alternateStart !== undefined ? guide.alternateStart : guide.start || 0);
+        const desired = Number(usingAlternate && guide.alternateStart !== undefined ? guide.alternateStart : guide.start || 0);
+        const value = availableLoad(exerciseId, desired);
         if (exercise.bodyweight && !usingAlternate) return { value: 0, label: "Bodyweight", reason: "No added weight." };
+        if (exerciseId.startsWith("home") && !value) return { value: 0, label: "Lighter weight needed", reason: "Add a manageable lighter weight in Equipment before logging this lift. No suitable owned load is set." };
         return { value, label: `${formatWeight(value)} lb`, reason: exerciseId.startsWith("home") ? "Per dumbbell. Use lighter weights if needed; leave 1–2 clean reps." : "First-session trial. Adjust for 1–2 RIR." };
     }
 
@@ -291,18 +400,22 @@ function suggestedWeight(exerciseId, selectedName = EXERCISES[exerciseId].name) 
     }
 
     const sameWeight = sets.every(set => Number(set.weight || 0) === baseWeight);
-    const allAtTop = sets.length >= previous.targetSets && sameWeight && sets.every(set => Number(set.reps) >= maximum && (set.rir === "" || Number(set.rir) >= 1));
-    const hardSets = sets.filter(set => Number(set.reps) < minimum || (String(set.rir) === "0" && Number(set.reps) <= minimum)).length;
+    const currentWorkoutId = ACTIVE_WORKOUT_IDS.find(id => WORKOUTS[id].exercises.includes(exerciseId));
+    const requiredSets = currentWorkoutId ? prescribedSets(currentWorkoutId, exerciseId) : previous.targetSets;
+    const allAtTop = sets.length >= Math.max(previous.targetSets, requiredSets) && sameWeight && sets.every(set => Number(set.reps) >= maximum && confirmedEffort(set));
+    const hardSets = sets.filter(set => Number(set.reps) < minimum || (set.rirSource === "reported" && String(set.rir) === "0" && Number(set.reps) <= minimum)).length;
 
     if (allAtTop && (exerciseId.startsWith("home") || programWeek() >= 3)) {
-        const value = baseWeight + step;
+        const value = exerciseId.startsWith("home") ? availableLoad(exerciseId, baseWeight, "up") : baseWeight + step;
+        if (value === baseWeight) return { value, label: `${formatWeight(value)} lb`, reason: "Top reps reached. A heavier weight or harder variation is needed; update Equipment when ready." };
         return { value, label: `${formatWeight(value)} lb`, reason: `Last time: ${setSummary(sets)}. Increase one step.` };
     }
     if (hardSets >= Math.ceil(sets.length / 2) && baseWeight > 0) {
-        const value = Math.max(0, baseWeight - step);
+        const value = availableLoad(exerciseId, Math.max(0, baseWeight - step));
         return { value, label: `${formatWeight(value)} lb`, reason: `Last time: ${setSummary(sets)}. Reduce one step.` };
     }
-    return { value: baseWeight, label: `${formatWeight(baseWeight)} lb`, reason: `Last time: ${setSummary(sets)}. Repeat the weight.` };
+    const owned = !exerciseId.startsWith("home") || baseWeight === 0 || state.availableWeights.includes(baseWeight);
+    return { value: owned ? baseWeight : availableLoad(exerciseId, baseWeight), label: `${formatWeight(owned ? baseWeight : availableLoad(exerciseId, baseWeight))} lb`, reason: owned ? `Last time: ${setSummary(sets)}. Repeat the weight; report RIR to confirm readiness for an increase.` : "Previous weight is not in Equipment. Select an owned load or update Equipment." };
 }
 
 function icon(name) {
@@ -452,7 +565,8 @@ function renderPlan(selectedDay = null) {
             <div class="home-workout-list workout-page-list">
                 ${ACTIVE_WORKOUT_IDS.map(id => workoutPageRow(id, WORKOUTS[id])).join("")}
             </div>
-            <div class="weight-method home-routine-note"><strong>Two 15 lb dumbbells + floor space</strong><span>Use bodyweight or lighter weights when needed. Dumbbell loads are per hand; unilateral reps are per side. Increase reps before weight. On busy days, use the quick workout: 1 set of the first 4 exercises.</span></div>
+            <div class="weight-method home-routine-note"><strong>Dumbbells + floor space</strong><span>Use bodyweight or lighter weights when needed. Dumbbell loads are per hand; unilateral reps are per side. Increase reps before weight. On busy days, use the quick workout: 1 set of the first 4 exercises.</span></div>
+            <button class="button soft full" onclick="showEquipment()">Equipment · ${state.availableWeights.length ? state.availableWeights.map(formatWeight).join(", ") + " lb" : "No weights selected"}</button>
             <div class="safety-inline"><strong>Stop for unusual pain.</strong><p>Stop for sharp or joint pain, numbness, dizziness, chest pain, or feeling faint. Seek medical attention when needed.</p></div>
             <section class="history-section">
                 <div class="section-heading"><h2>Recent activity</h2></div>
@@ -513,11 +627,12 @@ function selectedStatsMetric() {
 
 function exerciseMetricHistory(exerciseId, metric) {
     const selectedName = EXERCISES[exerciseId].name;
+    const referenceWeight = Number(matchingExerciseHistory(exerciseId).at(-1)?.log.sets[0]?.weight || 0);
     const byDate = new Map();
     const workouts = Array.isArray(state.workouts) ? state.workouts : [];
     workouts.forEach(workout => {
-        const exercise = (workout.exercises || []).find(item => item.exerciseId === exerciseId && item.name === selectedName);
-        const values = (exercise?.sets || []).map(set => Number(set[metric])).filter(value => Number.isFinite(value) && (metric === "weight" ? value >= 0 : value > 0));
+        const exercise = (workout.exercises || []).find(item => item.exerciseId === exerciseId && item.name === selectedName && (item.variation || "") === (state.variations?.[exerciseId] || ""));
+        const values = (exercise?.sets || []).filter(set => metric !== "reps" || Number(set.weight) === referenceWeight).map(set => Number(set[metric])).filter(value => Number.isFinite(value) && (metric === "weight" ? value >= 0 : value > 0));
         if (!values.length || !validDate(workout.date)) return;
         const best = Math.max(...values);
         byDate.set(workout.date, Math.max(byDate.get(workout.date) ?? -Infinity, best));
@@ -564,7 +679,7 @@ function renderProgressChart() {
         const ariaMetric = metric === "weight" ? "heaviest working-set weight" : "highest working-set reps";
         graph = `<svg class="progress-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(name)} ${ariaMetric} over time">${points.length > 1 ? `<polyline points="${coordinates}"/>` : ""}<g class="chart-dots">${dots}</g><g class="chart-labels"><text x="${firstX}" y="${Math.max(10, yAt(points[0].value) - 9)}" text-anchor="${points.length === 1 ? "middle" : "start"}">${metricValueLabel(points[0].value, metric)}</text>${points.length > 1 ? `<text x="${lastX}" y="${Math.max(10, yAt(points.at(-1).value) - 9)}" text-anchor="end">${metricValueLabel(points.at(-1).value, metric)}</text>` : ""}<text x="${firstX}" y="${height - 3}" text-anchor="${points.length === 1 ? "middle" : "start"}">${firstDate}</text>${points.length > 1 ? `<text x="${lastX}" y="${height - 3}" text-anchor="end">${lastDate}</text>` : ""}</g></svg>`;
     }
-    return `<section class="weight-history-section" id="progress-chart-section"><div class="progress-chart-heading"><h2>Progress</h2><div class="chart-metric-toggle" aria-label="Graph metric"><button class="${metric === "weight" ? "selected" : ""}" aria-pressed="${metric === "weight"}" onclick="setStatsMetric('weight')">Weight</button><button class="${metric === "reps" ? "selected" : ""}" aria-pressed="${metric === "reps"}" onclick="setStatsMetric('reps')">Reps</button></div></div><div class="chart-frame">${graph}</div><div class="chart-selector"><button onclick="changeStatsExercise(-1)" aria-label="Previous exercise">‹</button><strong aria-live="polite">${escapeHtml(name)}</strong><button onclick="changeStatsExercise(1)" aria-label="Next exercise">›</button></div></section>`;
+    return `<section class="weight-history-section" id="progress-chart-section"><div class="progress-chart-heading"><h2>Progress</h2><div class="chart-metric-toggle" aria-label="Graph metric"><button class="${metric === "weight" ? "selected" : ""}" aria-pressed="${metric === "weight"}" onclick="setStatsMetric('weight')">Weight</button><button class="${metric === "reps" ? "selected" : ""}" aria-pressed="${metric === "reps"}" onclick="setStatsMetric('reps')">Reps</button></div></div><div class="chart-frame">${graph}</div><div class="chart-selector"><button onclick="changeStatsExercise(-1)" aria-label="Previous exercise">‹</button><strong aria-live="polite">${escapeHtml(name)}</strong><button onclick="changeStatsExercise(1)" aria-label="Next exercise">›</button></div>${renderVariationControl(exerciseId, state.variations?.[exerciseId] || "", "chart")}${renderSameWeightComparison(exerciseId)}</section>`;
 }
 
 window.setStatsMetric = function(metric) {
@@ -599,7 +714,8 @@ function scheduleRow(item, index, selectedDay) {
 function historyRow(item) {
     const date = new Date(`${item.date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const sets = item.exercises?.reduce((sum, exercise) => sum + exercise.sets.length, 0) || 0;
-    return `<div class="history-row"><span><strong>${escapeHtml(item.name)}</strong><small>${date}</small></span><span>${item.type === "climb" ? "Completed" : `${sets} sets · ${item.duration || 0} min`}</span></div>`;
+    const outcome = item.outcome === "finished-early" ? "Finished early" : item.outcome === "partial" ? "Partial" : item.outcome === "completed" ? "Completed" : "";
+    return `<div class="history-row"><span><strong>${escapeHtml(item.name)}</strong><small>${date}${item.quick ? " · Quick" : ""}${outcome ? ` · ${outcome}` : ""}</small></span><span>${item.type === "climb" ? "Completed" : `${sets} sets · ${item.duration || 0} min elapsed`}</span></div>`;
 }
 
 window.openWorkout = function(workoutId, returnView = "plan") {
@@ -638,6 +754,7 @@ function overviewExercise(id, index) {
         <span class="exercise-number">${String(index + 1).padStart(2, "0")}</span>
         <button class="exercise-copy" onclick="showExerciseInfo('${id}')"><strong>${name}</strong><small>${prescribedSets(activeWorkoutId, id)} × ${reps[0]}–${reps[1]} · ${formatTime(exerciseRestSeconds(selectedId))} rest</small><em>Suggested · ${suggestion.label}</em>${previous ? `<em class="previous-result">Last · ${setSummary(previous.sets)}</em>` : ""}</button>
         ${hasSubstitution(id) ? `<button class="sub-button" onclick="toggleSubstitution('${id}')">Swap</button>` : ""}
+        ${EXERCISE_VARIATIONS[selectedId] ? `<div class="overview-variation">${renderVariationControl(selectedId, state.variations?.[selectedId] || "", "overview")}</div>` : ""}
     </li>`;
 }
 
@@ -661,10 +778,11 @@ window.startWorkout = function(workoutId, quick = false) {
         workoutId,
         quick,
         startedAt: Date.now(),
+        routineVersion: "home-volume-v2",
         exerciseIndex: 0,
         setIndex: 0,
         drafts: {},
-        exercises: (quick ? WORKOUTS[workoutId].exercises.slice(0, 4) : WORKOUTS[workoutId].exercises).map(id => ({ exerciseId: selectedExerciseId(id), programExerciseId: id, name: exerciseName(id), targetSets: quick ? 1 : prescribedSets(workoutId, id), sets: [], warmups: [] })),
+        exercises: (quick ? WORKOUTS[workoutId].exercises.slice(0, 4) : WORKOUTS[workoutId].exercises).map(id => ({ exerciseId: selectedExerciseId(id), programExerciseId: id, name: exerciseName(id), variation: state.variations?.[selectedExerciseId(id)] || "", targetSets: quick ? 1 : prescribedSets(workoutId, id), targetReps: [...exerciseReps(id)], restSeconds: exerciseRestSeconds(selectedExerciseId(id)), weightConvention: id.startsWith("home") ? ["homePush", "homeCrunch"].includes(id) ? "added" : "per-hand" : "legacy", status: "pending", deferredCount: 0, sets: [], warmups: [] })),
         restTimer: null
     };
     saveSession();
@@ -686,7 +804,7 @@ function currentSetDraft() {
         const log = currentSessionExercise();
         const id = log.exerciseId;
         const programId = log.programExerciseId || id;
-        const [minimum, maximum] = exerciseReps(programId);
+        const [minimum, maximum] = log.targetReps || exerciseReps(programId);
         const previousSet = previousExerciseSafe(id, log.name)?.sets?.[session.setIndex];
         const lastSet = log.sets.at(-1);
         const suggestion = suggestedWeight(id, log.name);
@@ -695,7 +813,7 @@ function currentSetDraft() {
         const reps = previousSet && weight === priorWeight
             ? Math.min(maximum, Math.max(minimum, Number(previousSet.reps) + 1))
             : minimum;
-        session.drafts[key] = { weight, reps, rir: EXERCISES[id].preserveRir || programWeek() <= 2 ? "2" : "1" };
+        session.drafts[key] = { weight, reps, rir: "", rirSource: "unreported" };
         saveSession();
     }
     return session.drafts[key];
@@ -707,7 +825,7 @@ function renderActiveExercise() {
     const id = log.exerciseId;
     const programId = log.programExerciseId || id;
     const exercise = EXERCISES[id];
-    const reps = exerciseReps(programId);
+    const reps = log.targetReps || exerciseReps(programId);
     const setCount = Number(log.targetSets) || prescribedSets(session.workoutId, programId);
     const previous = previousExerciseSafe(id, log.name);
     const previousSet = previous?.sets?.[session.setIndex];
@@ -728,6 +846,7 @@ function renderActiveExercise() {
             <div class="exercise-position-row"><div class="exercise-position">EXERCISE ${session.exerciseIndex + 1} OF ${session.exercises.length}</div>${session.exerciseIndex < session.exercises.length - 1 ? `<button class="defer-exercise" onclick="moveExerciseToEnd()">Move to end</button>` : ""}</div>
             <div class="active-title-row"><div><h1>${escapeHtml(log.name)}</h1><p>${exercise.muscles}</p></div><div class="active-title-actions"><button class="sub-button" onclick="showExerciseInfo('${programId}')">Form</button>${hasSubstitution(programId) ? `<button class="sub-button" onclick="swapDuringSession('${programId}')">Swap</button>` : ""}</div></div>
             <div class="prescription-row"><span><strong>${setCount}</strong> sets</span><span><strong>${reps[0]}–${reps[1]}</strong> reps</span><span>${icon("clock")}<strong>${formatTime(exerciseRestSeconds(id))}</strong> rest</span></div>
+            ${renderVariationControl(id, log.variation || "", "session")}
             <div class="set-tabs">${Array.from({ length: setCount }, (_, i) => `<span class="${i < log.sets.length ? "done" : i === session.setIndex ? "current" : ""}">${i < log.sets.length ? icon("check") : i + 1}</span>`).join("")}</div>
             <section class="set-card">
                 <div class="set-card-head"><div><span>CURRENT SET</span><strong>Set ${Math.min(session.setIndex + 1, setCount)} of ${setCount}</strong></div><div><span>LAST TIME</span><strong>${previousSet ? `${previousSet.weight || 0} lb × ${previousSet.reps}` : "—"}</strong></div></div>
@@ -738,8 +857,8 @@ function renderActiveExercise() {
                 <div class="tap-controls">
                     <div class="tap-control">
                         <span>${id.startsWith("home") && !["homePush", "homeCrunch"].includes(id) ? "WEIGHT PER HAND" : addedWeight ? "ADDED WEIGHT" : "WEIGHT"}</span>
-                        <div class="stepper"><button class="stepper-button" onclick="adjustDraftValue('weight', -1)" aria-label="Decrease weight by ${step} pounds">−</button><div class="stepper-value" aria-live="polite"><strong id="weight-display">${formatWeight(draft.weight)}</strong><small>lb</small></div><button class="stepper-button" onclick="adjustDraftValue('weight', 1)" aria-label="Increase weight by ${step} pounds">+</button></div>
-                        <small>${formatWeight(step)} lb steps</small>
+                        <div class="stepper"><button class="stepper-button" onclick="adjustDraftValue('weight', -1)" aria-label="Decrease weight">−</button><div class="stepper-value" aria-live="polite"><strong id="weight-display">${formatWeight(draft.weight)}</strong><small>lb</small></div><button class="stepper-button" onclick="adjustDraftValue('weight', 1)" aria-label="Increase weight">+</button></div>
+                        <small>${id.startsWith("home") ? `<button class="equipment-link" onclick="showEquipment()">Owned weights · Equipment</button>` : `${formatWeight(step)} lb steps`}</small>
                     </div>
                     <div class="tap-control">
                         <span>${["homeSplit", "homeRow"].includes(id) ? "REPS PER SIDE" : "REPS"}</span>
@@ -747,7 +866,7 @@ function renderActiveExercise() {
                         <small>Target ${reps[0]}–${reps[1]}</small>
                     </div>
                 </div>
-                <div class="rir-picker"><div><span>REPS IN RESERVE</span><small>Optional</small></div><div class="rir-buttons">${[["", "Skip"], ["3", "3+"], ["2", "2"], ["1", "1"], ["0", "0"]].map(([value, label]) => `<button class="${draft.rir === value ? "selected" : ""}" data-rir="${value}" onclick="selectDraftRir('${value}')">${label}</button>`).join("")}</div></div>
+                <div class="rir-picker"><div><span>REPS IN RESERVE</span><small>Optional · needed to suggest increases</small></div><div class="rir-buttons">${[["", "Skip"], ["3", "3+"], ["2", "2"], ["1", "1"], ["0", "0"]].map(([value, label]) => `<button class="${draft.rirSource === "reported" && draft.rir === value ? "selected" : ""}" data-rir="${value}" onclick="selectDraftRir('${value}')">${label}</button>`).join("")}</div></div>
                 <button class="button primary full complete-set-button" onclick="completeSet()">Complete set ${icon("check")}</button>
                 <button class="button text full warmup-button" onclick="logWarmup()">Log warm-up</button>
             </section>
@@ -771,9 +890,19 @@ window.swapDuringSession = function(id) {
 window.adjustDraftValue = function(field, direction) {
     const draft = currentSetDraft();
     if (field === "weight") {
-        draft.weight = Math.max(0, Math.round((draft.weight + weightStep(currentSessionExercise().exerciseId) * direction) * 10) / 10);
+        const id = currentSessionExercise().exerciseId;
+        const log = currentSessionExercise();
+        const next = id.startsWith("home") ? direction > 0 ? availableLoad(id, draft.weight, "up") : availableLoad(id, draft.weight - 0.01) : Math.max(0, Math.round((draft.weight + weightStep(id) * direction) * 10) / 10);
+        if (id === "homeSplit" && log.variation === "bodyweight" && next > 0) {
+            if (log.sets.length) return toast("Choose Weighted before logging sets next time");
+            log.variation = "weighted";
+            state.variations[id] = "weighted";
+            saveState();
+        }
+        draft.weight = next;
         const display = document.getElementById("weight-display");
         if (display) display.textContent = formatWeight(draft.weight);
+        if (id === "homeSplit") renderActiveExercise();
     } else {
         draft.reps = Math.max(0, Math.min(99, draft.reps + direction));
         const display = document.getElementById("reps-display");
@@ -784,6 +913,7 @@ window.adjustDraftValue = function(field, direction) {
 
 window.selectDraftRir = function(value) {
     currentSetDraft().rir = value;
+    currentSetDraft().rirSource = value === "" ? "unreported" : "reported";
     saveSession();
     document.querySelectorAll(".rir-buttons button").forEach(button => button.classList.toggle("selected", button.dataset.rir === value));
 };
@@ -795,13 +925,18 @@ window.logWarmup = function() {
 };
 
 window.completeSet = function() {
-    const values = { ...currentSetDraft() };
+    const values = { ...currentSetDraft(), completedAt: Date.now() };
     const log = currentSessionExercise();
     const exercise = EXERCISES[log.exerciseId];
+    if (log.exerciseId.startsWith("home") && !exercise.bodyweight && values.weight <= 0) return toast("Select a manageable weight in Equipment first");
+    if (log.exerciseId.startsWith("home") && values.weight > 0 && !state.availableWeights.includes(values.weight)) return toast("Add this weight in Equipment or select an owned weight");
+    if (log.exerciseId === "homeSplit" && log.variation === "weighted" && values.weight <= 0) return toast("Choose Bodyweight or select an added weight");
     log.sets.push(values);
     session.setIndex++;
     saveSession();
     const exerciseDone = session.setIndex >= (Number(log.targetSets) || prescribedSets(session.workoutId, log.programExerciseId || log.exerciseId));
+    log.status = exerciseDone ? "completed" : "in-progress";
+    saveSession();
     const workoutDone = exerciseDone && session.exerciseIndex === session.exercises.length - 1;
     if (workoutDone) return finishWorkout();
     if (exerciseDone) {
@@ -839,6 +974,7 @@ window.moveExerciseToEnd = function() {
     const activeTimer = session.restTimer ? { ...session.restTimer } : null;
     restTimerCleanup?.();
     const [movedExercise] = session.exercises.splice(session.exerciseIndex, 1);
+    movedExercise.deferredCount = (movedExercise.deferredCount || 0) + 1;
     session.exercises.push(movedExercise);
     session.setIndex = currentSessionExercise().sets.length;
     if (activeTimer?.timerType === "exercise") {
@@ -864,6 +1000,7 @@ window.skipExercise = function() {
 
 window.confirmSkipExercise = function() {
     const isLast = session.exerciseIndex >= session.exercises.length - 1;
+    currentSessionExercise().status = "skipped";
     closeModal();
     if (isLast) return finishWorkout();
     restTimerCleanup?.();
@@ -882,7 +1019,7 @@ window.finishWorkoutEarly = function() {
 
 window.confirmFinishWorkoutEarly = function() {
     closeModal();
-    finishWorkout();
+    finishWorkout("finished-early");
 };
 
 window.confirmExitWorkout = function() {
@@ -897,12 +1034,13 @@ window.discardWorkout = function() {
     renderHome();
 };
 
-function finishWorkout() {
+function finishWorkout(outcome) {
     restTimerCleanup?.();
     const workout = WORKOUTS[session.workoutId];
     const completedExercises = session.exercises.filter(item => item.sets.length);
     const duration = Math.max(1, Math.round((Date.now() - session.startedAt) / 60000));
-    const record = { id: session.id, date: dateKey(), type: "workout", name: workout.name, workoutId: session.workoutId, duration, exercises: completedExercises };
+    const allComplete = session.exercises.every(item => item.sets.length >= item.targetSets);
+    const record = { id: session.id, date: dateKey(), type: "workout", name: workout.name, workoutId: session.workoutId, duration, startedAt: session.startedAt, finishedAt: Date.now(), quick: session.quick === true, routineVersion: session.routineVersion || "legacy", outcome: outcome || (allComplete ? "completed" : "partial"), exercises: session.exercises.map(item => ({ ...item, status: item.status === "skipped" ? "skipped" : item.sets.length >= item.targetSets ? "completed" : "unfinished" })) };
     const personalBests = completedExercises.filter(isPersonalBest).map(item => item.name);
     const increase = completedExercises.filter(item => shouldIncrease(item)).map(item => item.name);
     const repeat = completedExercises.filter(item => !increase.includes(item.name)).map(item => item.name);
@@ -914,8 +1052,8 @@ function finishWorkout() {
     session = null;
     saveSession();
     playCompleteSound();
-    app.innerHTML = `<main class="app-shell"><section class="screen finish-screen"><div class="success-mark">${icon("check")}</div><h1>Workout complete</h1><p>${workout.name}</p>
-        <div class="summary-grid"><div><strong>${completedExercises.length}</strong><span>exercises</span></div><div><strong>${allSets.length}</strong><span>working sets</span></div><div><strong>${totalReps}</strong><span>total reps</span></div><div><strong>${duration}</strong><span>minutes</span></div></div>
+    app.innerHTML = `<main class="app-shell"><section class="screen finish-screen"><div class="success-mark">${icon("check")}</div><h1>${record.outcome === "completed" ? "Workout complete" : "Workout saved"}</h1><p>${workout.name}${record.quick ? " · Quick" : ""}</p>
+        <div class="summary-grid"><div><strong>${completedExercises.length}</strong><span>exercises</span></div><div><strong>${allSets.length}</strong><span>working sets</span></div><div><strong>${totalReps}</strong><span>total reps</span></div><div><strong>${duration}</strong><span>elapsed min</span></div></div>
         ${volume ? `<p class="volume-note">${Math.round(volume).toLocaleString()} lb total volume</p>` : ""}
         <div class="summary-callout"><span>NEXT TIME</span>${personalBests.length ? `<p><strong>Personal best:</strong> ${personalBests.join(", ")}.</p>` : ""}${increase.length ? `<p><strong>Small increase:</strong> ${increase.join(", ")}.</p>` : ""}${repeat.length ? `<p><strong>Repeat and add reps:</strong> ${repeat.join(", ")}.</p>` : ""}</div>
         <button class="button soft full summary-backup" onclick="backupData()">Back up data</button>
@@ -925,7 +1063,7 @@ function finishWorkout() {
 function isPersonalBest(item) {
     const currentScore = Math.max(...item.sets.map(set => Number(set.weight || 0) > 0 ? Number(set.weight) * Number(set.reps) : Number(set.reps)));
     const priorScores = state.workouts.flatMap(workout => workout.exercises || [])
-        .filter(exercise => exercise.exerciseId === item.exerciseId && exercise.name === item.name)
+        .filter(exercise => exercise.exerciseId === item.exerciseId && exercise.name === item.name && (exercise.variation || "") === (item.variation || ""))
         .flatMap(exercise => exercise.sets || [])
         .map(set => Number(set.weight || 0) > 0 ? Number(set.weight) * Number(set.reps) : Number(set.reps));
     return priorScores.length > 0 && currentScore > Math.max(...priorScores);
@@ -934,9 +1072,13 @@ function isPersonalBest(item) {
 function shouldIncrease(item) {
     if (!item.exerciseId.startsWith("home") && programWeek() < 3) return false;
     const exercise = EXERCISES[item.exerciseId];
-    const top = exercise.reps[1];
+    const top = item.targetReps?.[1] || exercise.reps[1];
     const targetSets = Number(item.targetSets) || prescribedSets(session?.workoutId || activeWorkoutId || "upperPush", item.programExerciseId || item.exerciseId);
-    return item.sets.length === targetSets && item.sets.every(set => Number(set.reps) >= top && (set.rir === "" || Number(set.rir) >= 1));
+    const weight = Number(item.sets[0]?.weight || 0);
+    if (exercise.bodyweight && weight === 0) return false;
+    if (!item.sets.every(set => Number(set.weight) === weight)) return false;
+    if (item.exerciseId.startsWith("home") && availableLoad(item.exerciseId, weight, "up") <= weight) return false;
+    return item.sets.length === targetSets && item.sets.every(set => Number(set.reps) >= top && confirmedEffort(set));
 }
 
 function exerciseRestSeconds(exerciseId) {
@@ -1209,6 +1351,8 @@ function normalizeBackupState(raw) {
     clean.measurements = Array.isArray(raw.measurements) ? raw.measurements.slice(-500) : [];
     clean.statsExerciseId = EXERCISES[raw.statsExerciseId] ? raw.statsExerciseId : null;
     clean.statsMetric = raw.statsMetric === "reps" ? "reps" : "weight";
+    clean.variations = sanitizeVariations(raw.variations);
+    clean.availableWeights = sanitizeAvailableWeights(raw.availableWeights);
     return clean;
 }
 
@@ -1225,6 +1369,11 @@ function sanitizeWorkout(record, index) {
         name: isClimb ? "Rock climbing" : typeof record.name === "string" && record.name.trim() ? record.name.trim().slice(0, 100) : WORKOUTS[workoutId].name,
         workoutId: isClimb ? undefined : workoutId,
         duration: Math.round(safeNumber(record.duration, 0, 1440)),
+        startedAt: Number.isFinite(record.startedAt) ? record.startedAt : null,
+        finishedAt: Number.isFinite(record.finishedAt) ? record.finishedAt : null,
+        quick: record.quick === true,
+        outcome: ["completed", "partial", "finished-early"].includes(record.outcome) ? record.outcome : "legacy",
+        routineVersion: typeof record.routineVersion === "string" ? record.routineVersion.slice(0, 50) : "legacy",
         exercises
     };
 }
@@ -1238,6 +1387,12 @@ function sanitizeExerciseLog(log, workoutId) {
     return {
         exerciseId: log.exerciseId,
         programExerciseId,
+        variation: EXERCISE_VARIATIONS[log.exerciseId]?.[log.variation] ? log.variation : "",
+        targetReps: Array.isArray(log.targetReps) && log.targetReps.length === 2 ? log.targetReps.map(n => Math.round(safeNumber(n, 1, 100))) : null,
+        restSeconds: Number.isFinite(log.restSeconds) ? safeNumber(log.restSeconds, 0, 3600) : null,
+        weightConvention: ["per-hand", "added"].includes(log.weightConvention) ? log.weightConvention : "legacy",
+        status: ["pending", "in-progress", "completed", "skipped", "unfinished"].includes(log.status) ? log.status : "legacy",
+        deferredCount: Math.round(safeNumber(log.deferredCount, 0, 1000)),
         name: allowedNames.includes(log.name) ? log.name : exercise.name,
         targetSets: Number.isFinite(Number(log.targetSets)) ? Math.round(safeNumber(log.targetSets, 1, 20)) : fallbackSets,
         sets: Array.isArray(log.sets) ? log.sets.slice(0, 20).map(sanitizeSetLog) : [],
@@ -1247,7 +1402,8 @@ function sanitizeExerciseLog(log, workoutId) {
 
 function sanitizeSetLog(set) {
     const rir = ["", "0", "1", "2", "3"].includes(String(set?.rir ?? "")) ? String(set?.rir ?? "") : "";
-    return { weight: safeNumber(set?.weight, 0, 10000), reps: Math.round(safeNumber(set?.reps, 0, 1000)), rir };
+    const rirSource = set?.rirSource === "reported" && rir !== "" ? "reported" : set?.rirSource === "unreported" || rir === "" ? "unreported" : "legacy";
+    return { weight: safeNumber(set?.weight, 0, 10000), reps: Math.round(safeNumber(set?.reps, 0, 1000)), rir, rirSource, completedAt: Number.isFinite(set?.completedAt) ? set.completedAt : null };
 }
 
 function safeNumber(value, minimum, maximum) {

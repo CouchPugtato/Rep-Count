@@ -117,6 +117,22 @@ p { color: var(--muted); line-height: 1.55; }
 .weight-method { margin-bottom: 12px; padding: 12px 14px; border-radius: 14px; background: var(--soft-green); display: flex; flex-direction: column; gap: 3px; }
 .weight-method strong { color: var(--green); font-size: .72rem; }
 .weight-method span { color: #53655b; font-size: .63rem; line-height: 1.4; }
+.variation-control { margin: 12px 0; }
+.variation-control > span { display: block; margin-bottom: 6px; color: var(--muted); font-size: .65rem; font-weight: 700; }
+.variation-control > div, .equipment-options { display: flex; flex-wrap: wrap; gap: 7px; }
+.variation-control button, .equipment-options button { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; background: white; color: var(--green); font-size: .7rem; font-weight: 700; }
+.variation-control button.selected, .equipment-options button.selected { background: var(--green); color: white; border-color: var(--green); }
+.overview-variation { grid-column: 2 / -1; }
+.overview-variation .variation-control { margin: 0; }
+.same-weight-comparison { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: white; font-size: .72rem; }
+.same-weight-comparison > strong { display: block; margin-bottom: 8px; color: var(--green); }
+.same-weight-comparison > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.same-weight-comparison small { display: block; margin-top: 8px; color: var(--muted); line-height: 1.5; }
+.equipment-link { min-height: 44px; border: 0; background: transparent; color: var(--green); font-size: .6rem; text-decoration: underline; }
+.equipment-stepper { margin: 16px 0 12px; }
+.equipment-stepper button { min-height: 48px; border: 0; background: white; color: var(--green); font-size: 1.5rem; }
+.equipment-done { margin-top: 9px; }
+.modal-sheet { max-height: calc(100dvh - 20px); overflow-y: auto; }
 .home-routine-note { margin-top: 18px; }
 .schedule-list { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .schedule-row { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 15px 14px; display: grid; grid-template-columns: 34px 34px 1fr 18px; gap: 8px; align-items: center; text-align: left; }
