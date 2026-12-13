@@ -75,7 +75,30 @@ const WORKOUTS = {
     fullBody: { name: "Full Body", focus: "Legacy workout", note: "Saved workout history.", exercises: ["hackSquat", "hipThrust", "machineChest", "pecDeck", "inclineCurl", "hammerCurl", "ropePushdown", "cableCrunch"], setOverrides: { ropePushdown: 2 }, archived: true }
 };
 
-const ACTIVE_WORKOUT_IDS = ["lowerA", "upperPush", "fullBodyPull"];
+// Home rotation. Legacy routines stay available to saved records and sessions.
+Object.assign(EXERCISES, {
+    homeSplit: { name: "Split Squat", sets: 2, reps: [8, 15], rest: "long", restSeconds: 120, muscles: "Quads · glutes", bodyweight: true, cue: "Both feet stay on the floor. Complete both legs before resting; log reps per leg and added weight per hand.", instructions: ["Use a staggered stance and lower straight down under control.", "Start with bodyweight; add one or both dumbbells when ready."] },
+    homePush: { name: "Push-Up", sets: 2, reps: [6, 20], rest: "long", restSeconds: 120, muscles: "Chest · shoulders · triceps", bodyweight: true, cue: "Keep your body straight and lower your chest under control. Use a sturdy elevated surface if needed." },
+    homeRow: { name: "One-Arm Dumbbell Row", sets: 2, reps: [10, 25], rest: "long", restSeconds: 120, muscles: "Back · biceps", cue: "Support your free hand on a stable surface. Pull toward your hip without twisting. Complete both arms, then rest; log reps per arm and weight of one dumbbell." },
+    homeRdl: { name: "Dumbbell Romanian Deadlift", sets: 2, reps: [10, 20], rest: "long", restSeconds: 120, muscles: "Hamstrings · glutes", cue: "Hold both dumbbells, soften your knees and push your hips back. Keep weights close. Log weight per dumbbell.", instructions: ["Stop lowering before your back rounds; stand by extending your hips.", "When both weights become easy, a kickstand stance can make one leg work harder."] },
+    homePress: { name: "Dumbbell Shoulder Press", sets: 2, reps: [8, 15], rest: "long", restSeconds: 120, muscles: "Shoulders · triceps", cue: "Press smoothly with ribs down. Use lighter weights if 15 lb prevents controlled reps. Log weight per dumbbell." },
+    homeCurl: { name: "Hammer Curl", sets: 2, reps: [10, 20], rest: "short", restSeconds: 90, muscles: "Biceps · forearms", cue: "Keep palms facing inward and upper arms still. Use lighter weights if needed; log weight per dumbbell." },
+    homeCrunch: { name: "Reverse Crunch", sets: 2, reps: [10, 20], rest: "short", restSeconds: 90, muscles: "Abs", bodyweight: true, cue: "Brace your abs and curl your pelvis toward your ribs. Lift your hips slightly, then lower slowly without swinging." }
+});
+Object.assign(WEIGHT_GUIDE, {
+    homeSplit: { start: 0, step: 2.5 }, homePush: { start: 0, step: 2.5 },
+    homeRow: { start: 15, step: 2.5 }, homeRdl: { start: 15, step: 2.5 },
+    homePress: { start: 5, step: 2.5 }, homeCurl: { start: 15, step: 2.5 }, homeCrunch: { start: 0, step: 2.5 }
+});
+const HOME_CORE = ["homeSplit", "homePush", "homeRow", "homeRdl"];
+HOME_CORE.forEach(id => { EXERCISES[id].sets = 3; });
+const HOME_NOTE = "Warm up for 3–5 minutes. Leave 1–2 clean reps in reserve, or 2–3 while learning. Complete both sides before resting. Add reps, then use a harder variation or the smallest weight increase.";
+Object.assign(WORKOUTS, {
+    homeA: { name: "Workout A", focus: "Full body + shoulders", note: HOME_NOTE, exercises: [...HOME_CORE, "homePress"] },
+    homeB: { name: "Workout B", focus: "Full body + arms", note: HOME_NOTE, exercises: [...HOME_CORE, "homeCurl"] },
+    homeC: { name: "Workout C", focus: "Full body + abs", note: HOME_NOTE, exercises: [...HOME_CORE, "homeCrunch"] }
+});
+const ACTIVE_WORKOUT_IDS = ["homeA", "homeB", "homeC"];
 
 const BASE_SCHEDULE = [
     { day: "Mon", long: "Monday", type: "rest", title: "Rest day" },
