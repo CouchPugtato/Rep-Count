@@ -30,6 +30,7 @@ button, summary { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid rgba(21, 95, 66, .26); outline-offset: 2px; }
 
 #app { width: 100%; min-height: 100vh; }
+.pwa-update { position: fixed; z-index: 90; right: max(14px, calc((100vw - 480px) / 2 + 14px)); bottom: calc(88px + env(safe-area-inset-bottom)); min-height: 44px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--green); color: white; box-shadow: var(--shadow); font-size: .75rem; font-weight: 800; }
 .app-shell { width: 100%; max-width: 480px; min-height: 100vh; margin: 0 auto; background: var(--paper); }
 .screen { min-height: 100vh; padding: max(24px, env(safe-area-inset-top)) 20px calc(104px + env(safe-area-inset-bottom)); }
 .eyebrow { margin: 0 0 8px; color: var(--green); font-size: .69rem; font-weight: 800; letter-spacing: .16em; }
