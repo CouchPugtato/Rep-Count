@@ -30,6 +30,22 @@ button, summary { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid rgba(21, 95, 66, .26); outline-offset: 2px; }
 
 #app { width: 100%; min-height: 100vh; }
+.storage-summary { padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); background: var(--soft-green); font-size: .65rem; }
+.storage-summary > div { display: grid; gap: 3px; min-width: 0; }
+.storage-summary span { color: var(--muted); line-height: 1.4; }
+.storage-summary button { min-height: 44px; border: 0; border-radius: 12px; padding: 8px 12px; background: white; color: var(--green); font-size: .7rem; font-weight: 800; }
+.storage-warning { background: #fff1d5; }
+.storage-warning strong, .storage-error { color: #89510b; }
+.storage-details { margin: 16px 0; font-size: .75rem; }
+.storage-details > div { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.storage-details dt { color: var(--muted); margin-bottom: 4px; }
+.storage-details dd { margin: 0; font-weight: 700; }
+.storage-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.storage-actions .button { font-size: .7rem; }
+.recovery-heading { margin-top: 22px; font-size: 1rem; }
+.recovery-list > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-size: .72rem; }
+.recovery-list span { display: grid; gap: 4px; }
+.recovery-list small { color: var(--muted); }
 .pwa-update { position: fixed; z-index: 90; right: max(14px, calc((100vw - 480px) / 2 + 14px)); bottom: calc(88px + env(safe-area-inset-bottom)); min-height: 44px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--green); color: white; box-shadow: var(--shadow); font-size: .75rem; font-weight: 800; }
 .app-shell { width: 100%; max-width: 480px; min-height: 100vh; margin: 0 auto; background: var(--paper); }
 .screen { min-height: 100vh; padding: max(24px, env(safe-area-inset-top)) 20px calc(104px + env(safe-area-inset-bottom)); }

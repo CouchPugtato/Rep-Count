@@ -47,7 +47,7 @@ function defaultState() {
 
 function loadState() {
     try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        const saved = window.RepStorage ? window.RepStorage.data : JSON.parse(localStorage.getItem(STORAGE_KEY));
         const loaded = saved ? { ...defaultState(), ...saved } : defaultState();
         loaded.climbingDay = normalizeClimbingDay(loaded.climbingDay);
         loaded.variations = sanitizeVariations(loaded.variations);
@@ -58,39 +58,38 @@ function loadState() {
     }
 }
 
-let state = loadState();
-if (!validDate(state.homeVolumeStart)) {
-    state.homeVolumeStart = dateKey();
-    try { saveState(); } catch (error) { /* Storage may be unavailable. */ }
-}
+let state = defaultState();
 
 function saveState() {
+    if (window.RepStorage) return window.RepStorage.saveState(state);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
 }
 
 function saveSession() {
+    if (window.RepStorage) return window.RepStorage.saveSession(session);
     try {
         if (session) localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
         else localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch (error) {
-        // Keep the workout usable if private browsing or storage limits block a write.
+        toast("Could not save this session. Keep the app open and export a backup.");
     }
 }
 
 function loadSession() {
     try {
-        const saved = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY));
+        const saved = window.RepStorage ? window.RepStorage.activeSession : JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY));
         const workout = WORKOUTS[saved?.workoutId];
         const expectedIds = workout ? (saved?.quick ? workout.exercises.slice(0, 4) : workout.exercises) : [];
         if (!saved || !workout || !Array.isArray(saved.exercises) || saved.exercises.length !== expectedIds.length) {
-            localStorage.removeItem(SESSION_STORAGE_KEY);
+            if (!window.RepStorage) localStorage.removeItem(SESSION_STORAGE_KEY);
             return null;
         }
 
         const programExerciseIds = saved.exercises.map((item, index) => EXERCISES[item?.programExerciseId] ? item.programExerciseId : workout.exercises[index]);
         const expectedExerciseIds = [...expectedIds].sort();
         if ([...programExerciseIds].sort().some((id, index) => id !== expectedExerciseIds[index])) {
-            localStorage.removeItem(SESSION_STORAGE_KEY);
+            if (!window.RepStorage) localStorage.removeItem(SESSION_STORAGE_KEY);
             return null;
         }
 
@@ -148,7 +147,7 @@ function loadSession() {
             restTimer: restTimerState
         };
     } catch (error) {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
+        if (!window.RepStorage) localStorage.removeItem(SESSION_STORAGE_KEY);
         return null;
     }
 }
@@ -433,7 +432,7 @@ function icon(name) {
 }
 
 function layout(content, view = activeView) {
-    return `<main class="app-shell">${content}</main>${session ? "" : `
+    return `<main class="app-shell">${window.renderStorageSummary?.() || ""}${content}</main>${session ? "" : `
         <nav class="bottom-nav" aria-label="Main navigation">
             ${navButton("home", "Today", "home", view)}
             ${navButton("plan", "Workouts", "train", view)}
@@ -573,8 +572,9 @@ function renderPlan(selectedDay = null) {
                 ${state.workouts.length ? state.workouts.slice().reverse().slice(0, 5).map(historyRow).join("") : `<div class="empty-state">Completed workouts appear here.</div>`}
             </section>
             <section class="backup-section">
-                <div><h2>Backup</h2><p>${state.lastBackupAt ? `Last saved ${formatBackupDate(state.lastBackupAt)}` : "Save your data to Files or iCloud Drive."}</p></div>
+                <div><h2>Backup</h2><p>${state.lastBackupAt ? `Last export: ${formatBackupDate(state.lastBackupAt)}` : "Export your data to Files or iCloud Drive."}</p></div>
                 <div class="backup-actions"><button class="button soft" onclick="backupData()">Back up</button><button class="button outline" onclick="chooseRestoreFile()">Restore</button></div>
+                <button class="button text full" onclick="showStorageDetails()">Storage & recovery</button>
                 <input id="restore-file" type="file" accept="application/json,.json" hidden onchange="restoreData(event)">
             </section>
             ${renderProgressChart()}
@@ -1052,7 +1052,7 @@ function finishWorkout(outcome) {
     session = null;
     saveSession();
     playCompleteSound();
-    app.innerHTML = `<main class="app-shell"><section class="screen finish-screen"><div class="success-mark">${icon("check")}</div><h1>${record.outcome === "completed" ? "Workout complete" : "Workout saved"}</h1><p>${workout.name}${record.quick ? " · Quick" : ""}</p>
+    app.innerHTML = `<main class="app-shell">${window.renderStorageSummary?.() || ""}<section class="screen finish-screen"><div class="success-mark">${icon("check")}</div><h1>${record.outcome === "completed" ? "Workout complete" : "Workout saved"}</h1><p>${workout.name}${record.quick ? " · Quick" : ""}</p>
         <div class="summary-grid"><div><strong>${completedExercises.length}</strong><span>exercises</span></div><div><strong>${allSets.length}</strong><span>working sets</span></div><div><strong>${totalReps}</strong><span>total reps</span></div><div><strong>${duration}</strong><span>elapsed min</span></div></div>
         ${volume ? `<p class="volume-note">${Math.round(volume).toLocaleString()} lb total volume</p>` : ""}
         <div class="summary-callout"><span>NEXT TIME</span>${personalBests.length ? `<p><strong>Personal best:</strong> ${personalBests.join(", ")}.</p>` : ""}${increase.length ? `<p><strong>Small increase:</strong> ${increase.join(", ")}.</p>` : ""}${repeat.length ? `<p><strong>Repeat and add reps:</strong> ${repeat.join(", ")}.</p>` : ""}</div>
@@ -1291,8 +1291,8 @@ function markBackupComplete(exportedAt) {
     state.lastBackupAt = exportedAt;
     saveState();
     const status = document.querySelector(".backup-section p");
-    if (status) status.textContent = `Last saved ${formatBackupDate(exportedAt)}`;
-    toast("Backup saved");
+    if (status) status.textContent = `Last export: ${formatBackupDate(exportedAt)}`;
+    toast("Backup exported");
 }
 
 window.chooseRestoreFile = function() {
@@ -1321,8 +1321,12 @@ window.cancelRestore = function() {
     closeModal();
 };
 
-window.confirmRestore = function() {
+window.confirmRestore = async function() {
     if (!pendingRestoreState) return;
+    if (window.RepStorage) {
+        if (window.RepStorage.data && !await window.RepStorage.createSnapshot('Before importing a backup')) return toast('Recovery copy failed. Your current data has not been replaced.');
+        if (!await window.RepStorage.replace(pendingRestoreState)) return toast('Restore could not be saved. Your current data has not been replaced.');
+    }
     restTimerCleanup?.();
     state = pendingRestoreState;
     pendingRestoreState = null;
@@ -1334,7 +1338,7 @@ window.confirmRestore = function() {
     toast("Backup restored");
 };
 
-function normalizeBackupState(raw) {
+function normalizeBackupState(raw, retainAll = false) {
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.workouts)) throw new Error("Invalid backup");
     const clean = defaultState();
     clean.programStart = validDate(raw.programStart) ? raw.programStart : dateKey();
@@ -1345,10 +1349,10 @@ function normalizeBackupState(raw) {
     Object.keys(EXERCISES).forEach(id => {
         if (raw.substitutions?.[id] === true) clean.substitutions[id] = true;
     });
-    clean.workouts = raw.workouts.slice(-1000).map(sanitizeWorkout).filter(Boolean);
-    clean.weighIns = Array.isArray(raw.weighIns) ? raw.weighIns.slice(-1000).map(entry => ({ date: validDate(entry?.date) ? entry.date : dateKey(), weight: safeNumber(entry?.weight, 0, 1500) })).filter(entry => entry.weight > 0) : [];
-    clean.nutrition = raw.nutrition && typeof raw.nutrition === "object" ? Object.fromEntries(Object.entries(raw.nutrition).filter(([day]) => validDate(day)).slice(-1000)) : {};
-    clean.measurements = Array.isArray(raw.measurements) ? raw.measurements.slice(-500) : [];
+    clean.workouts = raw.workouts.slice(retainAll ? 0 : -1000).map(sanitizeWorkout).filter(Boolean);
+    clean.weighIns = Array.isArray(raw.weighIns) ? raw.weighIns.slice(retainAll ? 0 : -1000).map(entry => ({ date: validDate(entry?.date) ? entry.date : dateKey(), weight: safeNumber(entry?.weight, 0, 1500) })).filter(entry => entry.weight > 0) : [];
+    clean.nutrition = raw.nutrition && typeof raw.nutrition === "object" ? Object.fromEntries(Object.entries(raw.nutrition).filter(([day]) => validDate(day)).slice(retainAll ? 0 : -1000)) : {};
+    clean.measurements = Array.isArray(raw.measurements) ? raw.measurements.slice(retainAll ? 0 : -500) : [];
     clean.statsExerciseId = EXERCISES[raw.statsExerciseId] ? raw.statsExerciseId : null;
     clean.statsMetric = raw.statsMetric === "reps" ? "reps" : "weight";
     clean.variations = sanitizeVariations(raw.variations);
@@ -1454,12 +1458,21 @@ function toast(message) {
     setTimeout(() => element.remove(), 2400);
 }
 
-session = loadSession();
-if (session) {
-    activeWorkoutId = session.workoutId;
-    activeView = "workout";
-    renderActiveExercise();
-    if (session.restTimer) showRestTimer(session.restTimer);
-} else {
-    renderHome();
+async function initializeApp() {
+    if (window.RepStorage) await window.RepStorage.ready;
+    state = loadState();
+    if (!validDate(state.homeVolumeStart)) {
+        state.homeVolumeStart = dateKey();
+        try { saveState(); } catch (error) { /* Storage status reports failures. */ }
+    }
+    session = loadSession();
+    if (session) {
+        activeWorkoutId = session.workoutId;
+        activeView = "workout";
+        renderActiveExercise();
+        if (session.restTimer) showRestTimer(session.restTimer);
+    } else {
+        renderHome();
+    }
 }
+initializeApp();

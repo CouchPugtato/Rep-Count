@@ -2,6 +2,7 @@
     if (!('serviceWorker' in navigator) || !window.isSecureContext || location.protocol === 'file:') return;
 
     function hasActiveWorkout() {
+        if (window.RepStorage?.pending || window.RepStorage?.activeSession) return true;
         if (typeof session !== 'undefined' && session) return true;
         try {
             return Boolean(localStorage.getItem('rep-count-coach-v3-active-session'));
@@ -19,6 +20,7 @@
 
     window.addEventListener('load', async () => {
         try {
+            if (window.RepStorage) await window.RepStorage.ready;
             const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
             let updateButton = null;
             function offerUpdate() {

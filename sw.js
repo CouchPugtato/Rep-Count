@@ -1,10 +1,10 @@
 // Bump this version and the asset query strings together on each release.
-const RELEASE = '22';
+const RELEASE = '23';
 const CACHE_PREFIX = `rep-count:${self.registration.scope}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${RELEASE}`;
 const SHELL_PATHS = [
-    './index.html', './style.css?v=22', './workouts.js?v=22',
-    './script.js?v=22', './pwa.js?v=22', './manifest.webmanifest',
+    './index.html', './style.css?v=23', './workouts.js?v=23',
+    './script.js?v=23', './pwa.js?v=23', './storage.js?v=23', './storage-ui.js?v=23', './manifest.webmanifest',
     './icons/icon.svg', './icons/apple-touch-icon.png',
     './icons/icon-192.png', './icons/icon-512.png'
 ];
