@@ -1,0 +1,52 @@
+{
+  "width": 480,
+  "height": 270,
+  "fps": 12.5,
+  "colors": 128,
+  "clips": [
+    {
+      "source": "YTSave.to_YouTube_Media_rlvpaDkc76g_How-To-Do-A-Split-Squat_001_2160p.mp4",
+      "output": "barbell-split-squat.gif",
+      "start": 9.0,
+      "end": 12.9,
+      "note": "Barbell version, not the home dumbbell/bodyweight variation."
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_Env8gAr_QnE_How-To-Do-Press-Ups_001_1080p.mp4",
+      "output": "push-up.gif",
+      "start": 0.0,
+      "end": 8.0
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_ZRSGpBUVcNw_How-To-Do-Single-Arm-Dumbbell-Rows_001_2160p.mp4",
+      "output": "one-arm-dumbbell-row.gif",
+      "start": 0.0,
+      "end": 8.5
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_zU-f6DMCdAI_Leg-exercise-How-To-Do-A-Romanian-Deadlift_001_1080p.mp4",
+      "output": "barbell-romanian-deadlift.gif",
+      "start": 0.0,
+      "end": 6.4,
+      "note": "Barbell version, not the home dumbbell variation."
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_aI2hGzsAMXs_How-To-Do-A-Dumbbell-Shoulder-Press_001_1080p.mp4",
+      "output": "dumbbell-shoulder-press.gif",
+      "start": 0.8,
+      "end": 4.3
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_B4RznoFvTl4_How-To-Do-Hammer-Curls_001_2160p.mp4",
+      "output": "hammer-curl.gif",
+      "start": 0.0,
+      "end": 6.4
+    },
+    {
+      "source": "YTSave.to_YouTube_Media_XY8KzdDcMFg_How-To-Do-A-Reverse-Crunch_001_2160p.mp4",
+      "output": "reverse-crunch.gif",
+      "start": 0.0,
+      "end": 6.4
+    }
+  ]
+}

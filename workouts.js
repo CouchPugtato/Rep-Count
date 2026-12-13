@@ -91,6 +91,15 @@ Object.assign(WEIGHT_GUIDE, {
     homePress: { start: 5, step: 2.5 }, homeCurl: { start: 15, step: 2.5 }, homeCrunch: { start: 0, step: 2.5 }
 });
 const HOME_CORE = ["homeSplit", "homePush", "homeRow", "homeRdl"];
+const EXERCISE_DEMOS = {
+    homeSplit: { file: "barbell-split-squat.gif", label: "Barbell split squat", note: "Barbell example. Your workout uses bodyweight or dumbbells." },
+    homePush: { file: "push-up.gif", label: "Floor push-up" },
+    homeRow: { file: "one-arm-dumbbell-row.gif", label: "One-arm dumbbell row" },
+    homeRdl: { file: "barbell-romanian-deadlift.gif", label: "Barbell Romanian deadlift", note: "Barbell example. Use dumbbells for this workout." },
+    homePress: { file: "dumbbell-shoulder-press.gif", label: "Dumbbell shoulder press" },
+    homeCurl: { file: "hammer-curl.gif", label: "Hammer curl" },
+    homeCrunch: { file: "reverse-crunch.gif", label: "Reverse crunch" }
+};
 const EXERCISE_VARIATIONS = {
     homePush: { elevated: "Elevated", floor: "Floor" },
     homeRdl: { standard: "Standard", kickstand: "Kickstand" },

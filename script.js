@@ -764,10 +764,36 @@ window.toggleSubstitution = function(id) {
     if (session) renderActiveExercise(); else renderWorkoutOverview();
 };
 
+function renderExerciseDemo(id) {
+    const demo = EXERCISE_DEMOS[id];
+    if (!demo) return "";
+    const variation = currentVariation(id);
+    const notes = [demo.note];
+    if (id === "homePush" && variation === "elevated") notes.push("Shows floor push-ups. Use your elevated setup for the selected variation.");
+    if (id === "homeRdl" && variation === "kickstand") notes.push("Shows a standard stance, not the selected kickstand variation.");
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return `<figure class="exercise-demo"><div class="demo-image">${reducedMotion ? "" : exerciseDemoImage(id)}</div><figcaption>${escapeHtml(demo.label)} · PureGym</figcaption><button class="demo-toggle" onclick="toggleExerciseDemo('${id}')">${reducedMotion ? "Show demo" : "Hide demo"}</button>${notes.filter(Boolean).map(note => `<p class="demo-note">${escapeHtml(note)}</p>`).join("")}</figure>`;
+}
+
+function exerciseDemoImage(id) {
+    const demo = EXERCISE_DEMOS[id];
+    return `<img src="video_examples/gifs/${demo.file}" alt="${escapeHtml(demo.label)} demonstration" width="480" height="270" decoding="async" onerror="this.parentElement.innerHTML='Demo could not load. Follow the instructions below.'">`;
+}
+
+window.toggleExerciseDemo = function(id) {
+    const figure = document.querySelector('.exercise-demo');
+    if (!figure) return;
+    const container = figure.querySelector('.demo-image');
+    const visible = Boolean(container.querySelector('img'));
+    container.innerHTML = visible ? "" : exerciseDemoImage(id);
+    figure.querySelector('.demo-toggle').textContent = visible ? "Show demo" : "Hide demo";
+};
+
 window.showExerciseInfo = function(id) {
-    const exercise = EXERCISES[selectedExerciseId(id)];
+    const selectedId = selectedExerciseId(id);
+    const exercise = EXERCISES[selectedId];
     const instructions = exercise.instructions?.length ? `<ul class="form-steps">${exercise.instructions.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : "";
-    showModal(`<p class="eyebrow">${escapeHtml(exercise.muscles)}</p><h2>${escapeHtml(exerciseName(id))}</h2><p>${escapeHtml(exercise.cue)}</p>${instructions}<div class="coach-note"><span>Effort</span>${programWeek() <= 2 ? "Stop with about 2 clean reps left." : "Stop with 1–2 clean reps left."}</div>`);
+    showModal(`<p class="eyebrow">${escapeHtml(exercise.muscles)}</p><h2>${escapeHtml(exerciseName(id))}</h2>${renderExerciseDemo(selectedId)}<p>${escapeHtml(exercise.cue)}</p>${instructions}<div class="coach-note"><span>Effort</span>${programWeek() <= 2 ? "Stop with about 2 clean reps left." : "Stop with 1–2 clean reps left."}</div>`);
 };
 
 window.startWorkout = function(workoutId, quick = false) {

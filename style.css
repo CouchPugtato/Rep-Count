@@ -308,6 +308,13 @@ p { color: var(--muted); line-height: 1.55; }
 .timer-finished .timer-kind span::after { content: " · READY"; color: #3c8a47; }
 .modal-sheet h2 { margin: 4px 35px 10px 0; }
 .modal-sheet > p { font-size: .8rem; }
+.exercise-demo { margin: 16px 0; }
+.demo-image { overflow: hidden; border-radius: 14px; background: #14271d; color: white; font-size: .75rem; line-height: 1.5; }
+.demo-image:empty { display: none; }
+.demo-image img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
+.exercise-demo figcaption { margin-top: 8px; color: var(--muted); font-size: .64rem; }
+.demo-toggle { min-height: 44px; border: 0; background: transparent; padding: 8px 0; color: var(--green); font-size: .7rem; font-weight: 800; }
+.exercise-demo .demo-note { margin: 4px 0 10px; padding: 9px 11px; border-radius: 10px; background: #fff1d5; color: #79510f; font-size: .7rem; line-height: 1.45; }
 .form-steps { margin: 16px 0 0; padding: 0; list-style: none; }
 .form-steps li { position: relative; padding: 9px 0 9px 18px; border-top: 1px solid var(--line); color: #4f5f56; font-size: .72rem; line-height: 1.45; }
 .form-steps li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }

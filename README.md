@@ -2,7 +2,7 @@
 
 For tracking my personal workout.
 
-Install on iPhone: open the deployed GitHub Pages URL in Safari, choose Share → Add to Home Screen, and enable Open as Web App if offered. Open it once online and let the offline files finish downloading before relying on offline access. The workout UI, timers, logs, and graphs work offline; external fonts and linked videos may need a connection.
+Install on iPhone: open the deployed GitHub Pages URL in Safari, choose Share → Add to Home Screen, and enable Open as Web App if offered. Open it once online and let the offline files finish downloading before relying on offline access. The workout UI, timers, logs, graphs, and seven Form-popup GIFs work offline; external fonts and linked videos may need a connection. The GIFs add about 16 MB to the initial cache. Barbell examples and variation differences are labelled, and reduced-motion settings keep demonstrations hidden until requested.
 
 Export a JSON backup before switching from Chrome, then restore it in the Home Screen app. Browser/app storage can be separate. Home Screen installation does not add closed-app timer alerts.
 
