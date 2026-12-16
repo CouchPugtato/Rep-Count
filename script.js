@@ -997,6 +997,13 @@ function advanceExercise() {
 
 window.moveExerciseToEnd = function() {
     if (!session || session.exerciseIndex >= session.exercises.length - 1) return toast("Already at the end");
+    const exercise = currentSessionExercise();
+    showModal(`<h2>Move ${escapeHtml(exercise.name)} to the end?</h2><p>Remaining sets will move to the end of this workout. Completed sets will be kept.</p><div class="modal-actions"><button class="button soft" onclick="closeModal()">Keep training</button><button class="button danger" onclick="confirmMoveExerciseToEnd()">Move to end</button></div>`);
+};
+
+window.confirmMoveExerciseToEnd = function() {
+    closeModal();
+    if (!session || session.exerciseIndex >= session.exercises.length - 1) return toast("Already at the end");
     const activeTimer = session.restTimer ? { ...session.restTimer } : null;
     restTimerCleanup?.();
     const [movedExercise] = session.exercises.splice(session.exerciseIndex, 1);

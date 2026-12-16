@@ -48,7 +48,11 @@ test('same-weight comparisons and reps graph exclude other loads and variations'
 
 test('outcomes, skipped exercises, deferrals and prescriptions survive backup and session restore', () => {
     const { run } = appContext();
-    run(`startWorkout('homeA',true); moveExerciseToEnd(); session=loadSession();`);
+    run(`startWorkout('homeA',true); moveExerciseToEnd();`);
+    assert.equal(run(`session.exercises[0].exerciseId`), 'homeSplit');
+    run(`closeModal(); session=loadSession();`);
+    assert.equal(run(`session.exercises[0].exerciseId`), 'homeSplit');
+    run(`moveExerciseToEnd(); confirmMoveExerciseToEnd(); session=loadSession();`);
     assert.equal(run(`session.exercises.at(-1).deferredCount`), 1);
     assert.equal(run(`session.exercises[0].targetReps.join(',')`), '6,20');
     run(`confirmSkipExercise(); confirmFinishWorkoutEarly();`);
